@@ -1,0 +1,67 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Learning Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <h1>My Learning Dashboard</h1>
+        <p>Welcome to your personal learning space!</p>
+    </header>
+
+    <nav>
+        <a href="#home">Home</a>
+        <a href="#courses">My Courses</a>
+        <a href="#about">About</a>
+    </nav>
+
+    <main>
+        <section id="home" class="welcome">
+            <h2>Hello, Learner!</h2>
+            <p>Welcome to the Azure DevOps Learning Project.</p>
+            <button onclick="showMessage()">Click Me</button>
+            <p id="message"></p>
+        </section>
+
+        <section id="courses">
+            <h2>Available Courses</h2>
+
+            <div class="course-container">
+                <div class="course-card">
+                    <h3>Git & GitHub</h3>
+                    <p>Learn version control and repository management.</p>
+                </div>
+
+                <div class="course-card">
+                    <h3>Azure DevOps</h3>
+                    <p>Learn CI/CD pipelines and automation.</p>
+                </div>
+
+                <div class="course-card">
+                    <h3>Cloud Computing</h3>
+                    <p>Understand cloud infrastructure and services.</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="about">
+            <h2>About This Project</h2>
+            <p>
+                This is a sample application created to practice
+                GitHub, Azure DevOps, CI/CD, and deployment.
+            </p>
+        </section>
+    </main>
+
+    <footer>
+        <p>&copy; 2026 My Learning Dashboard</p>
+    </footer>
+
+    <script src="script.js"></script>
+</body>
+</html>
