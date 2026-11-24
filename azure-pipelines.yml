@@ -8,7 +8,7 @@ pool:
   vmImage: ubuntu-latest
 
 variables:
-  imageName: azure-devops-learning
+  imageName: hackwhiskers/azure-devops-learning
   dockerConnection: dockerhub-connection
 
 steps:
@@ -16,20 +16,29 @@ steps:
 # Step 1: Checkout GitHub source code
 - checkout: self
 
-# Step 2: Build and push Docker image
+# Step 2: Verify Dockerfile exists
+- script: |
+    echo "Checking repository files..."
+    ls -la
+    test -f Dockerfile
+  displayName: Verify Dockerfile
+
+# Step 3: Build and push Docker image to Docker Hub
 - task: Docker@2
   displayName: Build and Push Docker Image
   inputs:
     containerRegistry: $(dockerConnection)
     repository: $(imageName)
     command: buildAndPush
-    Dockerfile: Dockerfile
+    Dockerfile: $(Build.SourcesDirectory)/Dockerfile
+    buildContext: $(Build.SourcesDirectory)
     tags: |
       latest
       $(Build.BuildId)
 
-# Step 3: Verify image publication
+# Step 4: Display image information
 - script: |
-    echo "Docker image successfully published."
+    echo "Docker image successfully published!"
+    echo "Image: $(imageName):latest"
     echo "Build ID: $(Build.BuildId)"
-  displayName: Verify Docker Image
+  displayName: Verify Image Publication
