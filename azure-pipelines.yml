@@ -14,7 +14,7 @@ variables:
 stages:
 
 # ==========================================
-# STAGE 1: BUILD AND PUSH TO DOCKER HUB
+# STAGE 1: BUILD AND PUSH DOCKER IMAGE
 # ==========================================
 
 - stage: Build
@@ -27,14 +27,12 @@ stages:
     steps:
     - checkout: self
 
-    # Verify Dockerfile
     - script: |
-        echo "Checking repository files..."
+        echo "Checking Dockerfile..."
         ls -la
         test -f Dockerfile
       displayName: Verify Dockerfile
 
-    # Build and push image
     - task: Docker@2
       displayName: Build and Push to Docker Hub
       inputs:
@@ -47,26 +45,23 @@ stages:
           latest
           $(Build.BuildId)
 
-    # Display published image
     - script: |
-        echo "Docker image published successfully!"
-        echo "Image: $(imageName):$(Build.BuildId)"
+        echo "Image published successfully!"
+        echo "$(imageName):$(Build.BuildId)"
       displayName: Show Image Details
 
 
 # ==========================================
-# STAGE 2: DEPLOY TO STAGING ENVIRONMENT
+# STAGE 2: DEPLOY TO STAGING
 # ==========================================
 
 - stage: Deploy_Staging
   displayName: Deploy to Staging
   dependsOn: Build
-  condition: succeeded()
 
   jobs:
   - deployment: StagingDeployment
-    displayName: Staging Container Validation
-
+    displayName: Staging Deployment
     environment: staging
 
     strategy:
@@ -74,48 +69,97 @@ stages:
         deploy:
           steps:
 
-          # Login to Docker Hub
+          - checkout: none
+
           - task: Docker@2
             displayName: Login to Docker Hub
             inputs:
               containerRegistry: $(dockerConnection)
               command: login
 
-          # Pull the published image
           - script: |
               docker pull $(imageName):$(Build.BuildId)
             displayName: Pull Docker Image
 
-          # Run container temporarily
           - script: |
               docker run -d \
-                --name learning-app \
+                --name learning-app-staging \
                 -p 8080:80 \
                 $(imageName):$(Build.BuildId)
             displayName: Start Staging Container
 
-          # Test application
           - script: |
-              echo "Testing application..."
-
               for i in {1..10}; do
                 if curl -fsS http://localhost:8080; then
-                  echo "Application is running successfully!"
+                  echo "Staging application is healthy!"
                   exit 0
                 fi
-
-                echo "Waiting for application..."
                 sleep 3
               done
 
-              echo "Application health check failed!"
-              docker logs learning-app
+              docker logs learning-app-staging
               exit 1
-            displayName: Application Smoke Test
+            displayName: Staging Smoke Test
 
-          # Stop and remove temporary container
           - script: |
-              docker stop learning-app || true
-              docker rm learning-app || true
+              docker stop learning-app-staging || true
+              docker rm learning-app-staging || true
             condition: always()
             displayName: Cleanup Staging Container
+
+
+# ==========================================
+# STAGE 3: DEPLOY TO PRODUCTION
+# ==========================================
+
+- stage: Deploy_Production
+  displayName: Deploy to Production
+  dependsOn: Build
+
+  jobs:
+  - deployment: ProductionDeployment
+    displayName: Production Deployment
+    environment: production
+
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+
+          - checkout: none
+
+          - task: Docker@2
+            displayName: Login to Docker Hub
+            inputs:
+              containerRegistry: $(dockerConnection)
+              command: login
+
+          - script: |
+              docker pull $(imageName):$(Build.BuildId)
+            displayName: Pull Docker Image
+
+          - script: |
+              docker run -d \
+                --name learning-app-production \
+                -p 8080:80 \
+                $(imageName):$(Build.BuildId)
+            displayName: Start Production Container
+
+          - script: |
+              for i in {1..10}; do
+                if curl -fsS http://localhost:8080; then
+                  echo "Production application is healthy!"
+                  exit 0
+                fi
+                sleep 3
+              done
+
+              docker logs learning-app-production
+              exit 1
+            displayName: Production Smoke Test
+
+          - script: |
+              docker stop learning-app-production || true
+              docker rm learning-app-production || true
+            condition: always()
+            displayName: Cleanup Production Container
