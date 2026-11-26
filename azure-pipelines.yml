@@ -7,9 +7,11 @@ trigger:
 pool:
   vmImage: ubuntu-latest
 
+# Import variables from Azure DevOps Library
 variables:
-  imageName: hackwhiskers/azure-devops-ci.cd-docker-demo
-  dockerConnection: dockerhub-connection
+- group: ci-cd-shared-variables
+- name: dockerConnection
+  value: dockerhub-connection
 
 stages:
 
@@ -27,14 +29,12 @@ stages:
     steps:
     - checkout: self
 
-    # Verify source files
     - script: |
         echo "Checking repository..."
         ls -la
         test -f Dockerfile
       displayName: Verify Source Files
 
-    # Build and push Docker image
     - task: Docker@2
       displayName: Build and Push Docker Image
       inputs:
@@ -47,7 +47,6 @@ stages:
           latest
           $(Build.BuildId)
 
-    # Generate image metadata
     - script: |
         mkdir -p $(Build.ArtifactStagingDirectory)
 
@@ -71,10 +70,8 @@ stages:
 
         echo "Artifact files generated:"
         ls -la $(Build.ArtifactStagingDirectory)
-
       displayName: Generate Build Metadata
 
-    # Publish Pipeline Artifact
     - task: PublishPipelineArtifact@1
       displayName: Publish Image Metadata Artifact
       inputs:
@@ -94,18 +91,16 @@ stages:
   jobs:
   - deployment: StagingDeployment
     displayName: Staging Deployment
-    environment: staging
+    environment: $(stagingEnvironment)
 
     strategy:
       runOnce:
         deploy:
           steps:
 
-          # Download Pipeline Artifact
           - download: current
             artifact: image-metadata
 
-          # Read artifact information
           - script: |
               echo "Reading build artifact..."
 
@@ -114,21 +109,17 @@ stages:
               echo "Image to deploy: $IMAGE_REF"
             displayName: Read Build Artifact
 
-          # Docker Hub login
           - task: Docker@2
             displayName: Login to Docker Hub
             inputs:
               containerRegistry: $(dockerConnection)
               command: login
 
-          # Pull image using artifact metadata
           - script: |
               IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
-
               docker pull "$IMAGE_REF"
             displayName: Pull Docker Image
 
-          # Run container
           - script: |
               IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
 
@@ -138,7 +129,6 @@ stages:
                 "$IMAGE_REF"
             displayName: Start Staging Container
 
-          # Smoke test
           - script: |
               for i in {1..10}; do
                 if curl -fsS http://localhost:8080; then
@@ -152,7 +142,6 @@ stages:
               exit 1
             displayName: Staging Smoke Test
 
-          # Cleanup
           - script: |
               docker stop learning-app-staging || true
               docker rm learning-app-staging || true
@@ -171,18 +160,16 @@ stages:
   jobs:
   - deployment: ProductionDeployment
     displayName: Production Deployment
-    environment: production
+    environment: $(productionEnvironment)
 
     strategy:
       runOnce:
         deploy:
           steps:
 
-          # Download the SAME Pipeline Artifact
           - download: current
             artifact: image-metadata
 
-          # Read artifact information
           - script: |
               echo "Reading production build artifact..."
 
@@ -191,21 +178,17 @@ stages:
               echo "Production image: $IMAGE_REF"
             displayName: Read Build Artifact
 
-          # Docker Hub login
           - task: Docker@2
             displayName: Login to Docker Hub
             inputs:
               containerRegistry: $(dockerConnection)
               command: login
 
-          # Pull exact same image
           - script: |
               IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
-
               docker pull "$IMAGE_REF"
             displayName: Pull Docker Image
 
-          # Run container
           - script: |
               IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
 
@@ -215,7 +198,6 @@ stages:
                 "$IMAGE_REF"
             displayName: Start Production Container
 
-          # Smoke test
           - script: |
               for i in {1..10}; do
                 if curl -fsS http://localhost:8080; then
@@ -229,7 +211,6 @@ stages:
               exit 1
             displayName: Production Smoke Test
 
-          # Cleanup
           - script: |
               docker stop learning-app-production || true
               docker rm learning-app-production || true
