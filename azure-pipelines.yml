@@ -14,11 +14,11 @@ variables:
 stages:
 
 # ==========================================
-# STAGE 1: BUILD AND PUSH DOCKER IMAGE
+# STAGE 1: BUILD AND PUBLISH ARTIFACT
 # ==========================================
 
 - stage: Build
-  displayName: Build and Push Docker Image
+  displayName: Build and Publish Artifacts
 
   jobs:
   - job: BuildAndPush
@@ -27,14 +27,16 @@ stages:
     steps:
     - checkout: self
 
+    # Verify source files
     - script: |
-        echo "Checking Dockerfile..."
+        echo "Checking repository..."
         ls -la
         test -f Dockerfile
-      displayName: Verify Dockerfile
+      displayName: Verify Source Files
 
+    # Build and push Docker image
     - task: Docker@2
-      displayName: Build and Push to Docker Hub
+      displayName: Build and Push Docker Image
       inputs:
         containerRegistry: $(dockerConnection)
         repository: $(imageName)
@@ -45,14 +47,44 @@ stages:
           latest
           $(Build.BuildId)
 
+    # Generate image metadata
     - script: |
-        echo "Image published successfully!"
-        echo "$(imageName):$(Build.BuildId)"
-      displayName: Show Image Details
+        mkdir -p $(Build.ArtifactStagingDirectory)
+
+        echo "$(imageName):$(Build.BuildId)" \
+          > $(Build.ArtifactStagingDirectory)/image-reference.txt
+
+        echo "Repository: $(imageName)" \
+          > $(Build.ArtifactStagingDirectory)/build-info.txt
+
+        echo "Image Tag: $(Build.BuildId)" \
+          >> $(Build.ArtifactStagingDirectory)/build-info.txt
+
+        echo "Build ID: $(Build.BuildId)" \
+          >> $(Build.ArtifactStagingDirectory)/build-info.txt
+
+        echo "Source Branch: $(Build.SourceBranch)" \
+          >> $(Build.ArtifactStagingDirectory)/build-info.txt
+
+        echo "Commit ID: $(Build.SourceVersion)" \
+          >> $(Build.ArtifactStagingDirectory)/build-info.txt
+
+        echo "Artifact files generated:"
+        ls -la $(Build.ArtifactStagingDirectory)
+
+      displayName: Generate Build Metadata
+
+    # Publish Pipeline Artifact
+    - task: PublishPipelineArtifact@1
+      displayName: Publish Image Metadata Artifact
+      inputs:
+        targetPath: $(Build.ArtifactStagingDirectory)
+        artifact: image-metadata
+        publishLocation: pipeline
 
 
 # ==========================================
-# STAGE 2: DEPLOY TO STAGING
+# STAGE 2: STAGING DEPLOYMENT
 # ==========================================
 
 - stage: Deploy_Staging
@@ -69,29 +101,48 @@ stages:
         deploy:
           steps:
 
-          - checkout: none
+          # Download Pipeline Artifact
+          - download: current
+            artifact: image-metadata
 
+          # Read artifact information
+          - script: |
+              echo "Reading build artifact..."
+
+              IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
+
+              echo "Image to deploy: $IMAGE_REF"
+            displayName: Read Build Artifact
+
+          # Docker Hub login
           - task: Docker@2
             displayName: Login to Docker Hub
             inputs:
               containerRegistry: $(dockerConnection)
               command: login
 
+          # Pull image using artifact metadata
           - script: |
-              docker pull $(imageName):$(Build.BuildId)
+              IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
+
+              docker pull "$IMAGE_REF"
             displayName: Pull Docker Image
 
+          # Run container
           - script: |
+              IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
+
               docker run -d \
                 --name learning-app-staging \
                 -p 8080:80 \
-                $(imageName):$(Build.BuildId)
+                "$IMAGE_REF"
             displayName: Start Staging Container
 
+          # Smoke test
           - script: |
               for i in {1..10}; do
                 if curl -fsS http://localhost:8080; then
-                  echo "Staging application is healthy!"
+                  echo "Staging validation successful!"
                   exit 0
                 fi
                 sleep 3
@@ -101,6 +152,7 @@ stages:
               exit 1
             displayName: Staging Smoke Test
 
+          # Cleanup
           - script: |
               docker stop learning-app-staging || true
               docker rm learning-app-staging || true
@@ -109,7 +161,7 @@ stages:
 
 
 # ==========================================
-# STAGE 3: DEPLOY TO PRODUCTION
+# STAGE 3: PRODUCTION DEPLOYMENT
 # ==========================================
 
 - stage: Deploy_Production
@@ -126,29 +178,48 @@ stages:
         deploy:
           steps:
 
-          - checkout: none
+          # Download the SAME Pipeline Artifact
+          - download: current
+            artifact: image-metadata
 
+          # Read artifact information
+          - script: |
+              echo "Reading production build artifact..."
+
+              IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
+
+              echo "Production image: $IMAGE_REF"
+            displayName: Read Build Artifact
+
+          # Docker Hub login
           - task: Docker@2
             displayName: Login to Docker Hub
             inputs:
               containerRegistry: $(dockerConnection)
               command: login
 
+          # Pull exact same image
           - script: |
-              docker pull $(imageName):$(Build.BuildId)
+              IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
+
+              docker pull "$IMAGE_REF"
             displayName: Pull Docker Image
 
+          # Run container
           - script: |
+              IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
+
               docker run -d \
                 --name learning-app-production \
                 -p 8080:80 \
-                $(imageName):$(Build.BuildId)
+                "$IMAGE_REF"
             displayName: Start Production Container
 
+          # Smoke test
           - script: |
               for i in {1..10}; do
                 if curl -fsS http://localhost:8080; then
-                  echo "Production application is healthy!"
+                  echo "Production validation successful!"
                   exit 0
                 fi
                 sleep 3
@@ -158,6 +229,7 @@ stages:
               exit 1
             displayName: Production Smoke Test
 
+          # Cleanup
           - script: |
               docker stop learning-app-production || true
               docker rm learning-app-production || true
