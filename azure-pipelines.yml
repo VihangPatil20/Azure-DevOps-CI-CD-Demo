@@ -8,37 +8,112 @@ pool:
   vmImage: ubuntu-latest
 
 variables:
-  imageName: hackwhiskers/azure-devops-learning
+  imageName: hackwhiskers/azure-devops-ci.cd-docker-demo
   dockerConnection: dockerhub-connection
 
-steps:
+stages:
 
-# Step 1: Checkout GitHub source code
-- checkout: self
-
-# Step 2: Verify Dockerfile exists
-- script: |
-    echo "Checking repository files..."
-    ls -la
-    test -f Dockerfile
-  displayName: Verify Dockerfile
-
-# Step 3: Build and push Docker image to Docker Hub
-- task: Docker@2
+# ==========================================
+# STAGE 1: BUILD AND PUSH DOCKER IMAGE
+# ==========================================
+- stage: Build
   displayName: Build and Push Docker Image
-  inputs:
-    containerRegistry: $(dockerConnection)
-    repository: $(imageName)
-    command: buildAndPush
-    Dockerfile: $(Build.SourcesDirectory)/Dockerfile
-    buildContext: $(Build.SourcesDirectory)
-    tags: |
-      latest
-      $(Build.BuildId)
+  jobs:
+    - job: BuildAndPush
+      displayName: Build Docker Image
+      steps:
 
-# Step 4: Display image information
-- script: |
-    echo "Docker image successfully published!"
-    echo "Image: $(imageName):latest"
-    echo "Build ID: $(Build.BuildId)"
-  displayName: Verify Image Publication
+        - checkout: self
+
+        - script: |
+            echo "Checking Dockerfile..."
+            ls -la
+            test -f Dockerfile
+          displayName: Verify Dockerfile
+
+        - task: Docker@2
+          displayName: Build and Push to Docker Hub
+          inputs:
+            containerRegistry: $(dockerConnection)
+            repository: $(imageName)
+            command: buildAndPush
+            Dockerfile: $(Build.SourcesDirectory)/Dockerfile
+            buildContext: $(Build.SourcesDirectory)
+            tags: |
+              latest
+              $(Build.BuildId)
+
+        - script: |
+            echo "Docker image successfully published!"
+            echo "Image: $(imageName):$(Build.BuildId)"
+          displayName: Verify Image Publication
+
+
+# ==========================================
+# STAGE 2: MANUAL STAGING DEPLOYMENT
+# ==========================================
+- stage: Manual_Staging_Deployment
+  displayName: Manual Deployment to SnapDeploy
+  dependsOn: Build
+
+  jobs:
+    - job: WaitForStaging
+      displayName: Deploy Image to SnapDeploy
+      pool: server
+      timeoutInMinutes: 4320
+
+      steps:
+        - task: ManualValidation@0
+          timeoutInMinutes: 1440
+          inputs:
+            notifyUsers: ''
+            instructions: |
+              A new Docker image is available in Docker Hub.
+
+              Repository:
+              $(imageName)
+
+              Image tag:
+              $(Build.BuildId)
+
+              Complete these steps:
+
+              1. Open SnapDeploy.
+              2. Select your staging application.
+              3. Pull the new Docker image.
+              4. Use container port 80.
+              5. Deploy the application.
+              6. Test the staging website.
+              7. Return here and select Resume.
+
+              The next stage will record the deployment
+              in the Azure DevOps staging environment.
+
+            onTimeout: reject
+
+
+# ==========================================
+# STAGE 3: RECORD STAGING DEPLOYMENT
+# ==========================================
+- stage: Deploy_Staging
+  displayName: Record Staging Deployment
+  dependsOn: Manual_Staging_Deployment
+
+  jobs:
+    - deployment: RecordStagingDeployment
+      displayName: Staging Deployment Tracking
+      environment: staging
+
+      pool:
+        vmImage: ubuntu-latest
+
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+              - script: |
+                  echo "Staging deployment confirmed!"
+                  echo "Docker repository: $(imageName)"
+                  echo "Docker tag: $(Build.BuildId)"
+                  echo "Environment: staging"
+                displayName: Record Deployment Details
