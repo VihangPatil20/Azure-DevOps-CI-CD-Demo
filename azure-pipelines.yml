@@ -16,11 +16,51 @@ variables:
 stages:
 
 # ==========================================
-# STAGE 1: BUILD AND PUBLISH ARTIFACT
+# STAGE 1: PUBLISH NPM PACKAGE
+# ==========================================
+
+- stage: Publish_Npm_Package
+  displayName: Publish npm Package to Azure Artifacts
+
+  jobs:
+  - job: PublishPackage
+    displayName: Publish learning-utils
+
+    steps:
+    - checkout: self
+
+    - task: NodeTool@0
+      displayName: Install Node.js
+      inputs:
+        versionSpec: '20.x'
+
+    - script: |
+        echo "Checking npm package files..."
+        test -f learning-utils/package.json
+        test -f learning-utils/index.js
+        test -f learning-utils/.npmrc
+        cd learning-utils
+        npm pack --dry-run
+      displayName: Validate npm Package
+
+    - task: npmAuthenticate@0
+      displayName: Authenticate with Azure Artifacts
+      inputs:
+        workingFile: 'learning-utils/.npmrc'
+
+    - script: |
+        cd learning-utils
+        npm publish
+      displayName: Publish learning-utils Package
+
+
+# ==========================================
+# STAGE 2: BUILD AND PUBLISH PIPELINE ARTIFACT
 # ==========================================
 
 - stage: Build
   displayName: Build and Publish Artifacts
+  dependsOn: Publish_Npm_Package
 
   jobs:
   - job: BuildAndPush
@@ -81,7 +121,7 @@ stages:
 
 
 # ==========================================
-# STAGE 2: STAGING DEPLOYMENT
+# STAGE 3: STAGING DEPLOYMENT
 # ==========================================
 
 - stage: Deploy_Staging
@@ -103,9 +143,7 @@ stages:
 
           - script: |
               echo "Reading build artifact..."
-
               IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
-
               echo "Image to deploy: $IMAGE_REF"
             displayName: Read Build Artifact
 
@@ -150,7 +188,7 @@ stages:
 
 
 # ==========================================
-# STAGE 3: PRODUCTION DEPLOYMENT
+# STAGE 4: PRODUCTION DEPLOYMENT
 # ==========================================
 
 - stage: Deploy_Production
@@ -172,9 +210,7 @@ stages:
 
           - script: |
               echo "Reading production build artifact..."
-
               IMAGE_REF=$(cat "$(Pipeline.Workspace)/image-metadata/image-reference.txt")
-
               echo "Production image: $IMAGE_REF"
             displayName: Read Build Artifact
 
